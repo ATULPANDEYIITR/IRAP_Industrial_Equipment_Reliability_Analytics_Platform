@@ -1,0 +1,1 @@
+# IRAP_Industrial_Equipment_Reliability_Analytics_Platform
