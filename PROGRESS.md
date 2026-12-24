@@ -35,13 +35,16 @@ The implementation has been pushed directly to main in three Conventional Commit
 ## Verification status
 
 - Baseline tests were not executed from a clone because the container cannot resolve GitHub DNS; the original test was inspected and contained only an unconditional assertion.
-- New local suite: 19 passed.
+- New local suite after packaging and CSV-hardening fix: 19 passed.
+- GitHub Actions run for `9e3c752` is queued (Python 3.11/3.12/3.13 and container build); final status has not yet been reported by GitHub.
 - Python compile, JS syntax and HTML parsing: passed.
 - Local live smoke run: dashboard, CSS/JS, health, overview, assets, work orders, events, analytics and CSV export returned HTTP 200.
 - Ruff was not installed in the local image. It is configured in CI; local lint is not claimed.
 - Docker CLI/Engine unavailable locally. Container build is configured as a CI job.
 - First push-triggered CI run for commit f4c838b was observed as queued (run 1). Final remote CI result remains to be checked.
-- Clean-clone verification and release tagging remain blocked by DNS/tooling capability, respectively.
+- Clean-clone verification remains blocked by container DNS failure for `github.com`.
+- Vercel deployment discovery returned no accessible teams or linked project. No hosting target, persistent runtime volume or approved deployment credentials are available; deployment is therefore not claimed.
+- Release tagging remains unavailable because the connected GitHub interface does not expose a tag-creation action.
 
 ## Next steps
 
