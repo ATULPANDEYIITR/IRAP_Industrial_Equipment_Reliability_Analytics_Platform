@@ -2,7 +2,7 @@
 
 ## Current status
 
-The implementation has been pushed directly to main in three Conventional Commit changes. The original GitHub state remains preserved in backup-before-agent. The GitHub integration confirms admin/push permission; its branch-protection endpoint is not readable. Git clone over the container network is unavailable because DNS cannot resolve github.com.
+The implementation has been pushed directly to main in six Conventional Commit changes. The original GitHub state remains preserved in backup-before-agent. The GitHub integration confirms admin/push permission; its branch-protection endpoint is not readable. Git clone over the container network is unavailable because DNS cannot resolve github.com.
 
 ## Completed
 
@@ -21,6 +21,9 @@ The implementation has been pushed directly to main in three Conventional Commit
 1. 4b679c4 — feat: implement reliability API and persistence
 2. dc0f404 — feat: add responsive reliability operations dashboard
 3. f4c838b — test: add API coverage and continuous integration
+4. 96e5324 — docs: add operator guide and container deployment
+5. 9e3c752 — fix: install app package in CI and harden CSV exports
+6. 3e95e70 — docs: update engineering progress and verification status
 
 ## Decisions and boundaries
 
@@ -36,12 +39,13 @@ The implementation has been pushed directly to main in three Conventional Commit
 
 - Baseline tests were not executed from a clone because the container cannot resolve GitHub DNS; the original test was inspected and contained only an unconditional assertion.
 - New local suite after packaging and CSV-hardening fix: 19 passed.
-- GitHub Actions run for `9e3c752` is queued (Python 3.11/3.12/3.13 and container build); final status has not yet been reported by GitHub.
+- The first CI attempt on `f4c838b` failed during pytest collection because the application package was not installed; Ruff passed. The failure was traced to the CI installation command and fixed by explicit setuptools package discovery plus editable installation in `requirements-dev.txt`.
+- CI run on `9e3c752` was superseded/cancelled by the later progress update. The current HEAD `3e95e70` has a push-triggered run queued with Python 3.11/3.12/3.13 and container build jobs; all four jobs were queued at last inspection. A green remote result is not claimed.
 - Python compile, JS syntax and HTML parsing: passed.
 - Local live smoke run: dashboard, CSS/JS, health, overview, assets, work orders, events, analytics and CSV export returned HTTP 200.
 - Ruff was not installed in the local image. It is configured in CI; local lint is not claimed.
 - Docker CLI/Engine unavailable locally. Container build is configured as a CI job.
-- First push-triggered CI run for commit f4c838b was observed as queued (run 1). Final remote CI result remains to be checked.
+- The original CI attempt on `f4c838b` failed at test collection due to `ModuleNotFoundError: No module named 'irap'`; this was fixed in `9e3c752`. The current `3e95e70` CI run is queued and not yet verified.
 - Clean-clone verification remains blocked by container DNS failure for `github.com`.
 - Vercel deployment discovery returned no accessible teams or linked project. No hosting target, persistent runtime volume or approved deployment credentials are available; deployment is therefore not claimed.
 - Release tagging remains unavailable because the connected GitHub interface does not expose a tag-creation action.
@@ -49,6 +53,7 @@ The implementation has been pushed directly to main in three Conventional Commit
 ## Next steps
 
 1. Check the remote GitHub Actions run for all matrix and container jobs.
-2. Re-fetch main tree and important files to confirm the committed state.
-3. If remote CI fails, inspect logs, fix the defect in a new commit, and verify the subsequent run.
-4. Do not publish a release tag unless a tag-capable API becomes available and all checks pass.
+2. If remote CI fails, inspect logs, fix the defect in a new commit, and verify the subsequent run.
+3. Complete a fresh clone/build/test once an environment with working GitHub DNS is available.
+4. Deploy only to a host with a persistent data volume and an approved authenticated access boundary.
+5. Do not publish a release tag unless a tag-capable API becomes available and all checks pass.
