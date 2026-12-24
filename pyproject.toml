@@ -28,5 +28,9 @@ exclude = [".venv", "build", "dist"]
 select = ["E4", "E7", "E9", "F"]
 ignore = ["E501"]
 
+[tool.setuptools.packages.find]
+include = ["irap*"]
+exclude = ["tests*"]
+
 [tool.setuptools.package-data]
 irap = ["static/*.html", "static/*.css", "static/*.js"]

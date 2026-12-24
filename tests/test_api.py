@@ -109,6 +109,10 @@ def test_csv_export_neutralizes_spreadsheet_formulas(client: TestClient) -> None
     assert response.status_code == 200
     assert "text/csv" in response.headers["content-type"]
     assert "'=HYPERLINK" in response.text
+    whitespace_payload = {"serial_number": "SAFE-002", "name": "  =1+1", "category": "Pump",
+                          "site": "Test site", "condition_score": 90}
+    assert client.post("/api/v1/assets", json=whitespace_payload).status_code == 201
+    assert "'=1+1" in client.get("/api/v1/export/assets.csv").text
 
 
 def test_api_key_protects_business_api_but_not_health(tmp_path, monkeypatch) -> None:

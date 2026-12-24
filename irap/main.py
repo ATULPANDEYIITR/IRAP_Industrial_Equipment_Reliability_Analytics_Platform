@@ -49,7 +49,7 @@ def _connection(request: Request) -> Generator[sqlite3.Connection, None, None]:
 
 def _safe_csv_cell(value: object) -> object:
     """Prevent spreadsheet formula execution when CSV is opened by office software."""
-    if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+    if isinstance(value, str) and (value[:1] in ("\t", "\r") or value.lstrip(" \t\r\n")[:1] in ("=", "+", "-", "@")):
         return "'" + value
     return value
 
