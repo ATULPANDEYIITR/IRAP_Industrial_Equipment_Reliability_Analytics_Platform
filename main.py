@@ -1,10 +1,8 @@
-"""
-IRAP_Industrial_Equipment_Reliability_Analytics_Platform
-"""
+"""Run the IRAP Industrial Equipment Reliability Analytics Platform."""
+from irap.main import app
 
-def main():
-    print("Project initialized successfully.")
-
+__all__ = ["app"]
 
 if __name__ == "__main__":
-    main()
+    import uvicorn
+    uvicorn.run("main:app", host="0.0.0.0", port=8000, reload=False)
