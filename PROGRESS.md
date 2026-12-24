@@ -2,7 +2,7 @@
 
 ## Current status
 
-The implementation has been pushed directly to main in six Conventional Commit changes. The original GitHub state remains preserved in backup-before-agent. The GitHub integration confirms admin/push permission; its branch-protection endpoint is not readable. Git clone over the container network is unavailable because DNS cannot resolve github.com.
+The implementation has been pushed directly to main in five implementation-focused Conventional Commit changes. The original GitHub state remains preserved in backup-before-agent. The GitHub integration confirms admin/push permission; its branch-protection endpoint is not readable. Git clone over the container network is unavailable because DNS cannot resolve github.com.
 
 ## Completed
 
@@ -23,7 +23,8 @@ The implementation has been pushed directly to main in six Conventional Commit c
 3. f4c838b — test: add API coverage and continuous integration
 4. 96e5324 — docs: add operator guide and container deployment
 5. 9e3c752 — fix: install app package in CI and harden CSV exports
-6. 3e95e70 — docs: update engineering progress and verification status
+
+Progress records are maintained in this file through separate documentation commits.
 
 ## Decisions and boundaries
 
