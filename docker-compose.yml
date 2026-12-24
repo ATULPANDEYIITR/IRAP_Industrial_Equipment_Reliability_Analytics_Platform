@@ -1,0 +1,34 @@
+services:
+  irap:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: irap:1.0.0
+    container_name: irap
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${IRAP_PORT:-8000}:8000"
+    environment:
+      IRAP_DB_PATH: /data/irap.db
+      IRAP_DEMO_DATA: ${IRAP_DEMO_DATA:-true}
+      IRAP_API_KEY: ${IRAP_API_KEY:-}
+      IRAP_CORS_ORIGINS: ${IRAP_CORS_ORIGINS:-}
+      IRAP_LOG_LEVEL: ${IRAP_LOG_LEVEL:-INFO}
+    volumes:
+      - irap-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  irap-data:

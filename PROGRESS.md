@@ -1,0 +1,51 @@
+# IRAP engineering progress
+
+## Current status
+
+The implementation has been pushed directly to main in three Conventional Commit changes. The original GitHub state remains preserved in backup-before-agent. The GitHub integration confirms admin/push permission; its branch-protection endpoint is not readable. Git clone over the container network is unavailable because DNS cannot resolve github.com.
+
+## Completed
+
+- [x] Confirmed the repository, default branch and write permission.
+- [x] Inspected original README, entry point, requirements, ignore rules, test stub, recursive tree, two-commit history, issues and pull requests.
+- [x] Created backup-before-agent at original commit deb308265e822c040c05ed06c6092d23ccce2dc1.
+- [x] Implemented FastAPI, SQLite schema/indexes, non-destructive synthetic seed, asset/telemetry/maintenance/failure APIs, reliability analytics and CSV export.
+- [x] Added a responsive operations dashboard with fleet KPIs, telemetry trends, search/filter, asset registration, telemetry capture, work orders and failure events.
+- [x] Added optional API-key protection, security headers, explicit CORS, validation, parameterized SQL and spreadsheet formula neutralization.
+- [x] Added automated API/analytics tests, Ruff configuration, GitHub Actions matrix CI, container build CI and Dependabot.
+- [x] Added Docker/Compose, environment template, security policy, implementation plan, changelog and operator documentation.
+- [x] Local verification: 19 pytest tests passed; Python compileall passed; browser JavaScript syntax check passed; dashboard HTML parsing passed; local API/static/dashboard/export smoke requests returned HTTP 200.
+
+## Pushed commits
+
+1. 4b679c4 — feat: implement reliability API and persistence
+2. dc0f404 — feat: add responsive reliability operations dashboard
+3. f4c838b — test: add API coverage and continuous integration
+
+## Decisions and boundaries
+
+- Keep a Python-first FastAPI and SQLite design; no paid external infrastructure was added.
+- Demo records are synthetic and inserted only when the database is empty.
+- Reliability metrics are transparent fleet-level approximations, not validated site KPIs.
+- API key is optional for local development; remote deployments must use TLS, secret management and an authenticated perimeter.
+- No accounts/RBAC, tenant isolation, immutable audit log, predictive models or PLC/SCADA/CMMS integrations are claimed.
+- GitHub write tooling does not expose tag creation; a backup branch was created instead. No tag is claimed.
+- Direct main updates succeeded with non-force, expected-head checks. Branch-protection settings themselves could not be read.
+
+## Verification status
+
+- Baseline tests were not executed from a clone because the container cannot resolve GitHub DNS; the original test was inspected and contained only an unconditional assertion.
+- New local suite: 19 passed.
+- Python compile, JS syntax and HTML parsing: passed.
+- Local live smoke run: dashboard, CSS/JS, health, overview, assets, work orders, events, analytics and CSV export returned HTTP 200.
+- Ruff was not installed in the local image. It is configured in CI; local lint is not claimed.
+- Docker CLI/Engine unavailable locally. Container build is configured as a CI job.
+- First push-triggered CI run for commit f4c838b was observed as queued (run 1). Final remote CI result remains to be checked.
+- Clean-clone verification and release tagging remain blocked by DNS/tooling capability, respectively.
+
+## Next steps
+
+1. Check the remote GitHub Actions run for all matrix and container jobs.
+2. Re-fetch main tree and important files to confirm the committed state.
+3. If remote CI fails, inspect logs, fix the defect in a new commit, and verify the subsequent run.
+4. Do not publish a release tag unless a tag-capable API becomes available and all checks pass.
