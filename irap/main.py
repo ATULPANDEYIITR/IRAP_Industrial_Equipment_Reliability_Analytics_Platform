@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .analytics import reliability_summary, telemetry_trend
 from .database import connect_database, initialize_database, seed_demo_data
+from .audit import router as audit_router
 from .schemas import (AssetCreate, AssetUpdate, FailureEventCreate, FailureEventUpdate,
                       MaintenanceCreate, MaintenanceUpdate, ReadingCreate)
 
@@ -73,6 +74,7 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
                           description="Fleet health, telemetry, maintenance and reliability analytics.",
                           docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.state.database_path = db_path
+    application.include_router(audit_router)
 
     allowed_origins = [origin.strip() for origin in os.getenv("IRAP_CORS_ORIGINS", "").split(",") if origin.strip()]
     if "*" in allowed_origins:
@@ -83,6 +85,8 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
 
     @application.middleware("http")
     async def security_headers_and_api_key(request: Request, call_next):
+        request_id = uuid.uuid4().hex
+        request.state.request_id = request_id
         unauthorized = False
         if api_key and request.url.path.startswith("/api/v1/") and request.url.path != "/api/v1/health":
             supplied = request.headers.get("X-API-Key", "")
@@ -91,6 +95,33 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
             response = JSONResponse(status_code=401, content={"detail": "A valid API key is required."})
         else:
             response = await call_next(request)
+
+        if request.method in {"POST", "PATCH", "PUT", "DELETE"} and request.url.path.startswith("/api/v1/"):
+            audit_connection = connect_database(db_path)
+            try:
+                status_code = response.status_code
+                outcome = "success" if status_code < 400 else "rejected" if status_code < 500 else "error"
+                audit_connection.execute(
+                    """INSERT INTO audit_log
+                       (request_id,occurred_at,method,path,status_code,auth_mode,outcome)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (
+                        request_id,
+                        _utc_stamp(),
+                        request.method,
+                        request.url.path[:500],
+                        status_code,
+                        "api_key_required" if api_key else "api_key_disabled",
+                        outcome,
+                    ),
+                )
+                audit_connection.commit()
+            except sqlite3.Error:
+                logger.exception("Audit log write failed for request_id=%s", request_id)
+            finally:
+                audit_connection.close()
+
+        response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"

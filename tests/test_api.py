@@ -167,3 +167,30 @@ def test_demo_seed_is_non_destructive(client: TestClient) -> None:
     })
     assert created.status_code == 201
     assert client.get("/api/v1/assets").json()["total"] == before + 1
+
+
+def test_mutating_requests_are_audited_and_correlated(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/assets",
+        json={
+            "serial_number": "AUDIT-001",
+            "name": "Audit test pump",
+            "category": "Pump",
+            "site": "Test site",
+            "condition_score": 90,
+        },
+    )
+    assert response.status_code == 201
+    request_id = response.headers["x-request-id"]
+    assert len(request_id) == 32
+
+    audit = client.get("/api/v1/audit")
+    assert audit.status_code == 200
+    payload = audit.json()
+    assert payload["total"] >= 1
+    created = next(item for item in payload["items"] if item["request_id"] == request_id)
+    assert created["method"] == "POST"
+    assert created["path"] == "/api/v1/assets"
+    assert created["status_code"] == 201
+    assert created["outcome"] == "success"
+    assert created["auth_mode"] == "api_key_disabled"

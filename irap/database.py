@@ -6,6 +6,8 @@ from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from .migrations import apply_migrations
+
 SCHEMA = """
 PRAGMA foreign_keys = ON;
 CREATE TABLE IF NOT EXISTS assets (
@@ -79,6 +81,7 @@ def initialize_database(path: str | Path) -> None:
         connection.execute("PRAGMA journal_mode = WAL")
         connection.executescript(SCHEMA)
         connection.commit()
+        apply_migrations(connection)
 
 
 def seed_demo_data(path: str | Path) -> bool:
