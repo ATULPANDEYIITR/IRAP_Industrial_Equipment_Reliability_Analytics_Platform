@@ -13,6 +13,8 @@
 - Failure history: record failure modes, severity, incident notes, downtime and resolution.
 - Reliability analytics: calculate availability, estimated MTBF/MTTR, condition bands and telemetry trends.
 - CSV export with spreadsheet-formula neutralisation.
+- Request correlation IDs and an application-level, append-only mutation audit trail.
+- Separate liveness and database-aware readiness probes for container orchestration.
 - Responsive dashboard with accessible labels, keyboard focus, inline validation and feedback.
 
 The dashboard is served at / and the JSON API is versioned under /api/v1.
@@ -58,7 +60,8 @@ Interactive OpenAPI endpoints are not exposed in this starter. Core routes:
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET | /healthz, /api/v1/health | Health probes |
+| GET | /healthz, /api/v1/health | Liveness probes |
+| GET | /readyz, /api/v1/health/ready | Database-aware readiness probes |
 | GET | /api/v1/overview | Fleet summary |
 | GET | /api/v1/assets | Asset list; q, site, status, page and page_size filters |
 | POST | /api/v1/assets | Register an asset |
@@ -73,6 +76,7 @@ Interactive OpenAPI endpoints are not exposed in this starter. Core routes:
 | GET | /api/v1/analytics/reliability?days=30 | Reliability summary |
 | GET | /api/v1/analytics/trends?days=14 | Daily telemetry averages |
 | GET | /api/v1/export/assets.csv | Export asset inventory |
+| GET | /api/v1/audit | Paginated mutation audit metadata; requires the API key when configured |
 
 Input models reject unknown fields, enforce bounds and validate enumerated values. Duplicate serial numbers return HTTP 409; unknown asset/event/work-order identifiers return HTTP 404.
 

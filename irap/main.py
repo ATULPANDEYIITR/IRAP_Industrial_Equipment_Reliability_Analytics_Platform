@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from .analytics import reliability_summary, telemetry_trend
 from .database import connect_database, initialize_database, seed_demo_data
 from .audit import router as audit_router
+from .health import router as health_router
 from .schemas import (AssetCreate, AssetUpdate, FailureEventCreate, FailureEventUpdate,
                       MaintenanceCreate, MaintenanceUpdate, ReadingCreate)
 
@@ -75,6 +76,7 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
                           docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.state.database_path = db_path
     application.include_router(audit_router)
+    application.include_router(health_router)
 
     allowed_origins = [origin.strip() for origin in os.getenv("IRAP_CORS_ORIGINS", "").split(",") if origin.strip()]
     if "*" in allowed_origins:
