@@ -4,43 +4,38 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import sqlite3
 
+from .reliability import calculate_failure_metrics
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
 def reliability_summary(connection: sqlite3.Connection, days: int = 30) -> dict:
-    """Return availability, MTBF and MTTR using the selected observation window."""
-    cutoff = (utc_now() - timedelta(days=days)).isoformat()
+    """Return availability, MTBF and MTTR using a clipped observation window."""
+    now = utc_now()
+    window_start = now - timedelta(days=days)
     assets = connection.execute("SELECT * FROM assets ORDER BY asset_id").fetchall()
     events = connection.execute(
-        "SELECT * FROM failure_events WHERE started_at >= ? ORDER BY started_at DESC", (cutoff,)
+        """SELECT * FROM failure_events
+           WHERE started_at <= ? AND (ended_at IS NULL OR ended_at >= ?)
+           ORDER BY started_at DESC""",
+        (now.isoformat(), window_start.isoformat()),
     ).fetchall()
+    event_metrics = calculate_failure_metrics(events, window_start, now)
     work_orders = connection.execute(
         "SELECT status,due_at FROM maintenance WHERE status IN ('planned','in_progress')"
     ).fetchall()
 
-    downtime_minutes = 0.0
-    completed_durations: list[float] = []
-    now = utc_now()
-    for event in events:
-        duration = float(event["duration_minutes"] or 0)
-        if event["status"] == "open":
-            try:
-                started = datetime.fromisoformat(event["started_at"])
-                duration = max(duration, (now - started).total_seconds() / 60)
-            except ValueError:
-                pass
-        downtime_minutes += max(0.0, duration)
-        if event["status"] == "resolved":
-            completed_durations.append(max(0.0, duration))
-
     fleet_hours = len(assets) * days * 24
-    downtime_hours = downtime_minutes / 60
-    availability = 100.0 if fleet_hours == 0 else max(0.0, (fleet_hours - downtime_hours) / fleet_hours * 100)
-    failures = len(events)
+    downtime_hours = float(event_metrics["downtime_minutes"]) / 60
+    availability = 100.0 if fleet_hours == 0 else max(
+        0.0, min(100.0, (fleet_hours - downtime_hours) / fleet_hours * 100)
+    )
+    failures = int(event_metrics["failures"])
     mtbf = max(0.0, fleet_hours - downtime_hours) / failures if failures else None
-    mttr = sum(completed_durations) / len(completed_durations) / 60 if completed_durations else None
+    mttr_minutes = event_metrics["mttr_minutes"]
+    mttr = float(mttr_minutes) / 60 if mttr_minutes is not None else None
     open_orders = [row for row in work_orders if row["status"] != "completed"]
     today = now.isoformat()
     overdue = sum(1 for row in open_orders if row["due_at"] < today)
