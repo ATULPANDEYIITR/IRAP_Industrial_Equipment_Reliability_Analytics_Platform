@@ -75,3 +75,28 @@ def test_overlapping_incidents_on_one_asset_are_not_double_counted() -> None:
 def test_rejects_invalid_observation_window() -> None:
     with pytest.raises(ValueError, match="window_end"):
         calculate_failure_metrics([], dt("2026-01-02T00:00:00"), dt("2026-01-01T00:00:00"))
+
+
+def test_accepts_sqlite_row_records() -> None:
+    import sqlite3
+
+    connection = sqlite3.connect(":memory:")
+    connection.row_factory = sqlite3.Row
+    try:
+        row = connection.execute(
+            """SELECT 'AST-ROW' AS asset_id,
+                      '2026-01-05T00:00:00+00:00' AS started_at,
+                      '2026-01-05T01:00:00+00:00' AS ended_at,
+                      60.0 AS duration_minutes,
+                      'resolved' AS status"""
+        ).fetchone()
+        result = calculate_failure_metrics(
+            [row],
+            dt("2026-01-01T00:00:00"),
+            dt("2026-01-31T00:00:00"),
+        )
+        assert result["failures"] == 1
+        assert result["downtime_minutes"] == 60
+        assert result["mttr_minutes"] == 60
+    finally:
+        connection.close()

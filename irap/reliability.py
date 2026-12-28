@@ -14,6 +14,14 @@ def _as_utc(value: str | datetime) -> datetime:
     return moment.astimezone(timezone.utc)
 
 
+def _event_value(event: Mapping[str, Any], key: str, default: Any = None) -> Any:
+    """Read a mapping field or sqlite3.Row column without assuming dict.get()."""
+    try:
+        return event[key]
+    except (KeyError, IndexError, TypeError):
+        return default
+
+
 def _merged_minutes(intervals: list[tuple[datetime, datetime]]) -> float:
     """Return the union length of intervals, avoiding double-counted downtime."""
     if not intervals:
@@ -56,7 +64,7 @@ def calculate_failure_metrics(
     for event in events:
         started_at = _as_utc(event["started_at"])
         status = str(event["status"])
-        ended_value = event.get("ended_at")
+        ended_value = _event_value(event, "ended_at")
 
         if start_bound <= started_at <= end_bound:
             failures += 1
@@ -66,7 +74,7 @@ def calculate_failure_metrics(
         elif ended_value:
             actual_end = _as_utc(ended_value)
         else:
-            stored_minutes = max(0.0, float(event.get("duration_minutes") or 0.0))
+            stored_minutes = max(0.0, float(_event_value(event, "duration_minutes") or 0.0))
             actual_end = started_at + timedelta(minutes=stored_minutes)
 
         if actual_end < started_at:
@@ -75,7 +83,7 @@ def calculate_failure_metrics(
         clipped_start = max(started_at, start_bound)
         clipped_end = min(actual_end, end_bound)
         if clipped_end > clipped_start:
-            asset_id = str(event.get("asset_id") or "__unknown_asset__")
+            asset_id = str(_event_value(event, "asset_id") or "__unknown_asset__")
             intervals_by_asset[asset_id].append((clipped_start, clipped_end))
 
         if status == "resolved" and start_bound <= actual_end <= end_bound:
