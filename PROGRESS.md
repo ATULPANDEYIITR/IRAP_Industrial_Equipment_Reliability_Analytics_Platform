@@ -6,7 +6,7 @@
 - Development branch: `feat/irap-reliability-governance`.
 - Draft pull request: [#3 — strengthen IRAP reliability governance and operations](https://github.com/ATULPANDEYIITR/IRAP_Industrial_Equipment_Reliability_Analytics_Platform/pull/3).
 - Current main branch has not been modified or merged into.
-- Branch comparison before the final documentation update: five commits ahead of main, zero behind.
+- Latest verified branch comparison before this tracking update: nine commits ahead of main, zero behind; 20 files changed, 992 additions and 85 deletions.
 - The separate backup branch and open Dependabot pull requests #1 and #2 were left untouched.
 
 ## Repository assessment
@@ -23,15 +23,19 @@ The assessment identified reliability-window boundary errors, no schema-version 
 4. `9b418d6` — test: add coverage and dependency security gates
 5. `1be38d3` — fix: support sqlite rows in reliability calculations
 6. `9e4559b` — fix: isolate readiness and audit database failures
+7. `51d842c` — docs: record engineering assessment and prioritized roadmap
+8. `2246e0f` — feat: ingest telemetry batches transactionally with idempotency
+9. `21626a1` — test: verify version one database upgrade preserves telemetry
 
 Each commit was pushed to the feature branch using non-force ref updates. The branch currently targets PR #3 and is not merged.
 
 ## Implemented changes
 
 - Reliability calculations now clip downtime to the observation window, include ongoing incidents started before the window, merge overlapping intervals per asset, and count MTTR for events resolved within the window.
-- SQLite migration version 1 creates the application audit table and rejects a database schema version newer than the application supports.
+- SQLite schema migration version 2 creates the application audit table, batch-ingestion ledger and ingestion-key index; it rejects a database schema version newer than the application supports.
 - Mutation requests receive a generated `X-Request-ID`; request metadata is stored without request bodies or credentials.
 - Added paginated `GET /api/v1/audit`; it is covered by the optional API-key middleware.
+- Added `POST /api/v1/readings/batch` for atomic ingestion of 1–500 samples, using payload hashing and idempotency keys to prevent duplicate writes and detect changed-payload reuse.
 - Added `/readyz` and `/api/v1/health/ready`; `/healthz` remains liveness-only.
 - Dockerfile and Compose probes use the database-aware readiness endpoint.
 - CI reports package coverage and runs `pip-audit` against production requirements.
@@ -39,13 +43,13 @@ Each commit was pushed to the feature branch using non-force ref updates. The br
 
 ## Verification evidence
 
-- GitHub Actions run [52221421161](https://github.com/ATULPANDEYIITR/IRAP_Industrial_Equipment_Reliability_Analytics_Platform/actions/runs/52221421161) passed on commit `1be38d37cb71231ac180fdfd0eda683d3821d2f4`.
+- GitHub Actions run [52221731300](https://github.com/ATULPANDEYIITR/IRAP_Industrial_Equipment_Reliability_Analytics_Platform/actions/runs/52221731300) passed on commit `51d842ca96f546d8936b74b236fde8d52336db8a`; all four jobs passed (Python 3.11–3.13 and Docker build).
 - All four jobs passed: Python 3.11, Python 3.12, Python 3.13 and container build.
-- Python 3.11 log: 29 tests passed; package coverage 91%; Ruff passed; `pip-audit` reported no known vulnerabilities in production requirements.
+- Python 3.12 log on that run: 30 tests passed; package coverage 92%; Ruff passed; `pip-audit` reported no known vulnerabilities in production requirements.
 - The first PR run failed 3 integration tests due to SQLite row objects not supporting `.get()`; the issue was fixed and the corrected commit passed all jobs.
 - A focused offline run of the reliability helper tests, including SQLite row compatibility, passed 5 tests. This is not a substitute for a full local repository run.
 - A fresh local clone was unavailable because `git ls-remote` could not resolve `github.com` in the execution container.
-- The follow-up hardening commit `9e4559b` protects readiness and audit behavior when a database connection cannot be opened; it requires a new remote CI run before merge.
+- The batch-ingestion commit `2246e0f` and version-1-to-version-2 migration-preservation test `21626a1` were pushed after that successful run. The latest-head workflow [52222253986](https://github.com/ATULPANDEYIITR/IRAP_Industrial_Equipment_Reliability_Analytics_Platform/actions/runs/52222253986) is queued; results for that newer head are not yet claimed.
 - No deployment or release tag is claimed.
 
 ## Current limitations
@@ -59,7 +63,7 @@ Each commit was pushed to the feature branch using non-force ref updates. The br
 
 ## Next steps
 
-1. Confirm the GitHub Actions run for the latest feature-branch head `9e4559b`.
+1. Confirm the GitHub Actions run for the latest feature-branch head `21626a1`.
 2. Review PR #3 and keep it unmerged until the final checks pass.
 3. Implement the next roadmap milestone: route/service/repository separation with API compatibility tests.
 4. Add backup/restore validation and operational retention guidance before any production deployment.

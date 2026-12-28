@@ -85,7 +85,7 @@ Priorities are relative to the current IRAP scope. The status column distinguish
 | 10 | P1 — Reliability model | Add failure-code taxonomy, asset-level MTBF/MTTR and Pareto analysis | Planned |
 | 11 | P1 — Maintenance | Add backlog ageing, SLA compliance, due-date risk and priority analytics | Planned |
 | 12 | P1 — Maintenance | Track labor, parts, maintenance costs and lifecycle cost of ownership | Planned |
-| 13 | P1 — Telemetry | Add batch ingestion with idempotency keys and bounded payload sizes | Planned |
+| 13 | P1 — Telemetry | Add batch ingestion with idempotency keys and bounded payload sizes | Implemented |
 | 14 | P1 — Telemetry quality | Track sensor identity, calibration, units, provenance and quality flags | Planned |
 | 15 | P1 — Intelligence | Add explainable per-asset anomaly detection with baseline governance | Planned |
 | 16 | P1 — Intelligence | Add configurable condition/risk scoring with versioned thresholds | Planned |
