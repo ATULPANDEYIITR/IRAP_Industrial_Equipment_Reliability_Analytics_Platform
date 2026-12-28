@@ -15,11 +15,13 @@ router = APIRouter(tags=["health"])
 @router.get("/api/v1/health/ready")
 def readiness(request: Request) -> dict[str, object]:
     """Report ready only when the configured SQLite database can answer a query."""
-    connection = connect_database(request.app.state.database_path)
+    connection = None
     try:
+        connection = connect_database(request.app.state.database_path)
         connection.execute("SELECT 1").fetchone()
     except sqlite3.Error as exc:
         raise HTTPException(status_code=503, detail="Database readiness check failed.") from exc
     finally:
-        connection.close()
+        if connection is not None:
+            connection.close()
     return {"status": "ready", "checks": {"database": "ok"}}

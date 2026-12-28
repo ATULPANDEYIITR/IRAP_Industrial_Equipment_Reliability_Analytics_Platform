@@ -230,3 +230,19 @@ def test_audit_endpoint_requires_api_key_when_enabled(tmp_path, monkeypatch) -> 
         assert audit.status_code == 200
         assert audit.json()["total"] == 1
     monkeypatch.delenv("IRAP_API_KEY")
+
+
+def test_readiness_probe_returns_503_when_database_connection_fails(tmp_path, monkeypatch) -> None:
+    import sqlite3
+
+    from irap import health
+
+    def unavailable_database(_path):
+        raise sqlite3.OperationalError("database unavailable")
+
+    app = create_app(database_path=tmp_path / "unavailable.db", seed_demo=False)
+    monkeypatch.setattr(health, "connect_database", unavailable_database)
+    with TestClient(app) as unavailable_client:
+        response = unavailable_client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database readiness check failed."

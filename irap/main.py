@@ -99,8 +99,9 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
             response = await call_next(request)
 
         if request.method in {"POST", "PATCH", "PUT", "DELETE"} and request.url.path.startswith("/api/v1/"):
-            audit_connection = connect_database(db_path)
+            audit_connection = None
             try:
+                audit_connection = connect_database(db_path)
                 status_code = response.status_code
                 outcome = "success" if status_code < 400 else "rejected" if status_code < 500 else "error"
                 audit_connection.execute(
@@ -121,7 +122,8 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
             except sqlite3.Error:
                 logger.exception("Audit log write failed for request_id=%s", request_id)
             finally:
-                audit_connection.close()
+                if audit_connection is not None:
+                    audit_connection.close()
 
         response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
