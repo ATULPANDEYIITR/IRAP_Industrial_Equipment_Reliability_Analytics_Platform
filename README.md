@@ -103,6 +103,10 @@ Supported metric names: temperature_c, vibration_mm_s, pressure_bar, current_a. 
 
 These are transparent fleet-level estimates, not validated engineering thresholds. They do not account for site calendars, asset-specific operating hours, censored data or failure coding policies. Calibrate them using site definitions before operational, financial, safety or regulatory decisions.
 
+## Engineering roadmap
+
+See [the repository assessment and prioritized development roadmap](docs/ASSESSMENT_AND_ROADMAP.md) for the inspected baseline, implemented enhancements, and 34 follow-on opportunities.
+
 ## Architecture
 
 ~~~text
