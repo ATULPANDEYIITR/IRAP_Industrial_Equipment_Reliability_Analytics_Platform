@@ -9,6 +9,7 @@
 - Fleet overview: availability estimate, monitored assets, condition exposure and overdue work.
 - Asset register: register, search and filter equipment; track site, criticality, condition and service date.
 - Condition monitoring: record temperature, vibration, pressure and current readings; inspect per-asset history and fleet trends.
+- Batch telemetry ingestion with atomic writes, per-batch idempotency and replay conflict detection.
 - Maintenance: create prioritised work orders, view due dates and mark work complete.
 - Failure history: record failure modes, severity, incident notes, downtime and resolution.
 - Reliability analytics: calculate availability, estimated MTBF/MTTR, condition bands and telemetry trends.
@@ -68,7 +69,8 @@ Interactive OpenAPI endpoints are not exposed in this starter. Core routes:
 | GET | /api/v1/assets/{asset_id} | Asset details |
 | PATCH | /api/v1/assets/{asset_id} | Update asset attributes |
 | GET | /api/v1/assets/{asset_id}/readings | Asset reading history |
-| POST | /api/v1/readings | Add telemetry |
+| POST | /api/v1/readings | Add one telemetry reading |
+| POST | /api/v1/readings/batch | Atomically ingest 1–500 readings with an idempotency key |
 | GET / POST | /api/v1/maintenance | List or create work orders |
 | PATCH | /api/v1/maintenance/{work_order_id} | Change work-order status |
 | GET / POST | /api/v1/events | List or record failure events |
@@ -92,6 +94,23 @@ Example telemetry request:
 ~~~
 
 Supported metric names: temperature_c, vibration_mm_s, pressure_bar, current_a. Units are stored by the API, not supplied by the caller.
+
+Batch ingestion accepts 1–500 readings in one transaction. Each batch must supply a unique `idempotency_key` (8–128 characters). Replaying the same key and payload returns the original readings with HTTP 200; reusing the key with a different payload returns HTTP 409. If any referenced asset is missing, the batch is rejected before writes are committed.
+
+~~~json
+{
+  "idempotency_key": "gateway-01:batch-0001",
+  "readings": [
+    {
+      "asset_id": "AST-1001",
+      "metric": "temperature_c",
+      "value": 68.25,
+      "measured_at": "2026-12-28T08:00:00+05:30",
+      "source": "gateway-01"
+    }
+  ]
+}
+~~~
 
 ## Reliability definitions
 

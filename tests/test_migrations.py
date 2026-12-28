@@ -12,7 +12,7 @@ def test_initialize_database_applies_and_preserves_schema_version(tmp_path: Path
 
     connection = sqlite3.connect(database)
     try:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
         columns = {
             row[1]
             for row in connection.execute("PRAGMA table_info(audit_log)").fetchall()
@@ -27,6 +27,14 @@ def test_initialize_database_applies_and_preserves_schema_version(tmp_path: Path
             "auth_mode",
             "outcome",
         }.issubset(columns)
+        reading_columns = {
+            row[1]
+            for row in connection.execute("PRAGMA table_info(readings)").fetchall()
+        }
+        assert "ingestion_key" in reading_columns
+        assert connection.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'reading_batches'"
+        ).fetchone() is not None
     finally:
         connection.close()
 

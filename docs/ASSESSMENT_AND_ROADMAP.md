@@ -122,3 +122,8 @@ Priorities are relative to the current IRAP scope. The status column distinguish
 A corrected PR CI run has passed the Python 3.11, 3.12 and 3.13 jobs, including Ruff, the test suite, coverage reporting and production dependency auditing, plus the Docker image build. That successful run was on commit `1be38d37`; the subsequent readiness/audit connection-hardening commit requires its own CI run before merge.
 
 A fresh local clone could not be performed in this execution environment because the container could not resolve `github.com`. No production deployment, live industrial sensor integration, enterprise identity, tamper-proof audit storage or PostgreSQL migration is claimed.
+
+
+## Additional implementation after the initial roadmap publication
+
+The feature branch subsequently added schema version 2 and `POST /api/v1/readings/batch`: transactional ingestion of 1–500 telemetry records, validation of all referenced assets before writes, deterministic payload hashing, idempotent replay (HTTP 200), and HTTP 409 for changed payloads reusing the same key. Regression tests cover successful replay, conflicting payloads, atomic rejection of missing assets, and payload size bounds. The batch table and ingestion-key index retain the idempotency ledger in SQLite.

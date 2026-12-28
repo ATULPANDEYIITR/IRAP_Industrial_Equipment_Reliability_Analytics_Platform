@@ -63,3 +63,13 @@ Each commit was pushed to the feature branch using non-force ref updates. The br
 2. Review PR #3 and keep it unmerged until the final checks pass.
 3. Implement the next roadmap milestone: route/service/repository separation with API compatibility tests.
 4. Add backup/restore validation and operational retention guidance before any production deployment.
+
+
+## Additional telemetry ingestion milestone
+
+- Added `POST /api/v1/readings/batch` with a hard limit of 500 records per request.
+- New batch ingestion is atomic, validates all asset references before insertion, and binds the whole payload to an idempotency key using a SHA-256 payload hash.
+- Replays with the same key and payload return the original readings with HTTP 200; a changed payload for an existing key returns HTTP 409.
+- Database schema advanced from version 1 to version 2 with a batch ledger and indexed reading ingestion key.
+- Added API tests for batch creation, duplicate replay, idempotency conflict, missing-asset rollback, and empty/oversized payload rejection.
+- This milestone is committed separately and needs its own latest-head CI result before merge.

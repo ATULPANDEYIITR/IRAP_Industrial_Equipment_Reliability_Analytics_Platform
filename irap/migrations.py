@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 def apply_migrations(connection: sqlite3.Connection) -> None:
@@ -18,6 +18,7 @@ def apply_migrations(connection: sqlite3.Connection) -> None:
     if current_version < 1:
         connection.executescript(
             """
+            BEGIN IMMEDIATE;
             CREATE TABLE IF NOT EXISTS audit_log (
                 audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
                 request_id TEXT NOT NULL,
@@ -30,8 +31,28 @@ def apply_migrations(connection: sqlite3.Connection) -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_audit_log_occurred
                 ON audit_log(occurred_at DESC);
+            PRAGMA user_version = 1;
+            COMMIT;
             """
         )
-        connection.execute("PRAGMA user_version = 1")
+        current_version = 1
+
+    if current_version < 2:
+        connection.executescript(
+            """
+            BEGIN IMMEDIATE;
+            ALTER TABLE readings ADD COLUMN ingestion_key TEXT;
+            CREATE INDEX IF NOT EXISTS idx_readings_ingestion_key
+                ON readings(ingestion_key, reading_id);
+            CREATE TABLE IF NOT EXISTS reading_batches (
+                idempotency_key TEXT PRIMARY KEY,
+                payload_hash TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                reading_count INTEGER NOT NULL CHECK (reading_count BETWEEN 1 AND 500)
+            );
+            PRAGMA user_version = 2;
+            COMMIT;
+            """
+        )
 
     connection.commit()

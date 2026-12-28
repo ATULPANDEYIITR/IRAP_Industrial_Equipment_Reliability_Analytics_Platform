@@ -246,3 +246,94 @@ def test_readiness_probe_returns_503_when_database_connection_fails(tmp_path, mo
         response = unavailable_client.get("/readyz")
     assert response.status_code == 503
     assert response.json()["detail"] == "Database readiness check failed."
+
+
+
+def test_batch_telemetry_ingestion_is_atomic_and_idempotent(client: TestClient) -> None:
+    payload = {
+        "idempotency_key": "gateway-01:batch-0001",
+        "readings": [
+            {
+                "asset_id": "AST-1001",
+                "metric": "temperature_c",
+                "value": 68.25,
+                "measured_at": "2026-12-28T08:00:00+05:30",
+                "source": "gateway-01",
+            },
+            {
+                "asset_id": "AST-1001",
+                "metric": "vibration_mm_s",
+                "value": 2.35,
+                "measured_at": "2026-12-28T08:00:05+05:30",
+                "source": "gateway-01",
+            },
+        ],
+    }
+    before = client.get("/api/v1/assets/AST-1001/readings").json()["total"]
+
+    created = client.post("/api/v1/readings/batch", json=payload)
+    assert created.status_code == 201
+    assert created.json()["duplicate"] is False
+    assert created.json()["count"] == 2
+    assert {item["unit"] for item in created.json()["items"]} == {"°C", "mm/s"}
+    assert all(item["ingestion_key"] == payload["idempotency_key"] for item in created.json()["items"])
+
+    replay = client.post("/api/v1/readings/batch", json=payload)
+    assert replay.status_code == 200
+    assert replay.json()["duplicate"] is True
+    assert [item["reading_id"] for item in replay.json()["items"]] == [
+        item["reading_id"] for item in created.json()["items"]
+    ]
+    after = client.get("/api/v1/assets/AST-1001/readings").json()["total"]
+    assert after == before + 2
+
+
+def test_batch_telemetry_rejects_reused_key_with_different_payload(client: TestClient) -> None:
+    first = {
+        "idempotency_key": "gateway-02:batch-0001",
+        "readings": [{"asset_id": "AST-1001", "metric": "pressure_bar", "value": 7.1}],
+    }
+    changed = {
+        "idempotency_key": first["idempotency_key"],
+        "readings": [{"asset_id": "AST-1001", "metric": "pressure_bar", "value": 7.9}],
+    }
+    assert client.post("/api/v1/readings/batch", json=first).status_code == 201
+    conflict = client.post("/api/v1/readings/batch", json=changed)
+    assert conflict.status_code == 409
+    assert "different payload" in conflict.json()["detail"]
+
+
+def test_batch_telemetry_rejects_unknown_assets_without_partial_writes(client: TestClient) -> None:
+    before = client.get("/api/v1/assets/AST-1001/readings").json()["total"]
+    response = client.post(
+        "/api/v1/readings/batch",
+        json={
+            "idempotency_key": "gateway-03:batch-0001",
+            "readings": [
+                {"asset_id": "AST-1001", "metric": "current_a", "value": 25.0},
+                {"asset_id": "AST-DOES-NOT-EXIST", "metric": "current_a", "value": 26.0},
+            ],
+        },
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"]["asset_ids"] == ["AST-DOES-NOT-EXIST"]
+    assert client.get("/api/v1/assets/AST-1001/readings").json()["total"] == before
+
+
+def test_batch_telemetry_enforces_reading_count_bounds(client: TestClient) -> None:
+    empty = client.post(
+        "/api/v1/readings/batch",
+        json={"idempotency_key": "gateway-04:batch-0001", "readings": []},
+    )
+    oversized = client.post(
+        "/api/v1/readings/batch",
+        json={
+            "idempotency_key": "gateway-04:batch-0002",
+            "readings": [
+                {"asset_id": "AST-1001", "metric": "current_a", "value": 20.0}
+                for _ in range(501)
+            ],
+        },
+    )
+    assert empty.status_code == 422
+    assert oversized.status_code == 422
