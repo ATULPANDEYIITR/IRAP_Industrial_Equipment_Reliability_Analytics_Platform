@@ -9,10 +9,13 @@
 - Fleet overview: availability estimate, monitored assets, condition exposure and overdue work.
 - Asset register: register, search and filter equipment; track site, criticality, condition and service date.
 - Condition monitoring: record temperature, vibration, pressure and current readings; inspect per-asset history and fleet trends.
+- Batch telemetry ingestion with atomic writes, per-batch idempotency and replay conflict detection.
 - Maintenance: create prioritised work orders, view due dates and mark work complete.
 - Failure history: record failure modes, severity, incident notes, downtime and resolution.
 - Reliability analytics: calculate availability, estimated MTBF/MTTR, condition bands and telemetry trends.
 - CSV export with spreadsheet-formula neutralisation.
+- Request correlation IDs and an application-level, append-only mutation audit trail.
+- Separate liveness and database-aware readiness probes for container orchestration.
 - Responsive dashboard with accessible labels, keyboard focus, inline validation and feedback.
 
 The dashboard is served at / and the JSON API is versioned under /api/v1.
@@ -58,14 +61,16 @@ Interactive OpenAPI endpoints are not exposed in this starter. Core routes:
 
 | Method | Route | Purpose |
 |---|---|---|
-| GET | /healthz, /api/v1/health | Health probes |
+| GET | /healthz, /api/v1/health | Liveness probes |
+| GET | /readyz, /api/v1/health/ready | Database-aware readiness probes |
 | GET | /api/v1/overview | Fleet summary |
 | GET | /api/v1/assets | Asset list; q, site, status, page and page_size filters |
 | POST | /api/v1/assets | Register an asset |
 | GET | /api/v1/assets/{asset_id} | Asset details |
 | PATCH | /api/v1/assets/{asset_id} | Update asset attributes |
 | GET | /api/v1/assets/{asset_id}/readings | Asset reading history |
-| POST | /api/v1/readings | Add telemetry |
+| POST | /api/v1/readings | Add one telemetry reading |
+| POST | /api/v1/readings/batch | Atomically ingest 1–500 readings with an idempotency key |
 | GET / POST | /api/v1/maintenance | List or create work orders |
 | PATCH | /api/v1/maintenance/{work_order_id} | Change work-order status |
 | GET / POST | /api/v1/events | List or record failure events |
@@ -73,6 +78,7 @@ Interactive OpenAPI endpoints are not exposed in this starter. Core routes:
 | GET | /api/v1/analytics/reliability?days=30 | Reliability summary |
 | GET | /api/v1/analytics/trends?days=14 | Daily telemetry averages |
 | GET | /api/v1/export/assets.csv | Export asset inventory |
+| GET | /api/v1/audit | Paginated mutation audit metadata; requires the API key when configured |
 
 Input models reject unknown fields, enforce bounds and validate enumerated values. Duplicate serial numbers return HTTP 409; unknown asset/event/work-order identifiers return HTTP 404.
 
@@ -89,6 +95,23 @@ Example telemetry request:
 
 Supported metric names: temperature_c, vibration_mm_s, pressure_bar, current_a. Units are stored by the API, not supplied by the caller.
 
+Batch ingestion accepts 1–500 readings in one transaction. Each batch must supply a unique `idempotency_key` (8–128 characters). Replaying the same key and payload returns the original readings with HTTP 200; reusing the key with a different payload returns HTTP 409. If any referenced asset is missing, the batch is rejected before writes are committed.
+
+~~~json
+{
+  "idempotency_key": "gateway-01:batch-0001",
+  "readings": [
+    {
+      "asset_id": "AST-1001",
+      "metric": "temperature_c",
+      "value": 68.25,
+      "measured_at": "2026-12-28T08:00:00+05:30",
+      "source": "gateway-01"
+    }
+  ]
+}
+~~~
+
 ## Reliability definitions
 
 - Condition bands: healthy 80–100, watch 60–79.9, critical below 60.
@@ -98,6 +121,10 @@ Supported metric names: temperature_c, vibration_mm_s, pressure_bar, current_a. 
 - Telemetry trend: arithmetic average by UTC day, metric and sample set.
 
 These are transparent fleet-level estimates, not validated engineering thresholds. They do not account for site calendars, asset-specific operating hours, censored data or failure coding policies. Calibrate them using site definitions before operational, financial, safety or regulatory decisions.
+
+## Engineering roadmap
+
+See [the repository assessment and prioritized development roadmap](docs/ASSESSMENT_AND_ROADMAP.md) for the inspected baseline, implemented enhancements, and 34 follow-on opportunities.
 
 ## Architecture
 

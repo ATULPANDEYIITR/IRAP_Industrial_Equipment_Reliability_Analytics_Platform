@@ -105,3 +105,12 @@ class FailureEventUpdate(StrictModel):
         if value is None:
             return None
         return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+class ReadingBatchCreate(StrictModel):
+    idempotency_key: str = Field(
+        min_length=8,
+        max_length=128,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]*$",
+    )
+    readings: list[ReadingCreate] = Field(min_length=1, max_length=500)

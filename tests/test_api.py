@@ -167,3 +167,173 @@ def test_demo_seed_is_non_destructive(client: TestClient) -> None:
     })
     assert created.status_code == 201
     assert client.get("/api/v1/assets").json()["total"] == before + 1
+
+
+def test_mutating_requests_are_audited_and_correlated(client: TestClient) -> None:
+    response = client.post(
+        "/api/v1/assets",
+        json={
+            "serial_number": "AUDIT-001",
+            "name": "Audit test pump",
+            "category": "Pump",
+            "site": "Test site",
+            "condition_score": 90,
+        },
+    )
+    assert response.status_code == 201
+    request_id = response.headers["x-request-id"]
+    assert len(request_id) == 32
+
+    audit = client.get("/api/v1/audit")
+    assert audit.status_code == 200
+    payload = audit.json()
+    assert payload["total"] >= 1
+    created = next(item for item in payload["items"] if item["request_id"] == request_id)
+    assert created["method"] == "POST"
+    assert created["path"] == "/api/v1/assets"
+    assert created["status_code"] == 201
+    assert created["outcome"] == "success"
+    assert created["auth_mode"] == "api_key_disabled"
+
+
+def test_readiness_probe_checks_database(client: TestClient) -> None:
+    live = client.get("/healthz")
+    ready = client.get("/readyz")
+    api_ready = client.get("/api/v1/health/ready")
+    assert live.status_code == 200
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "checks": {"database": "ok"}}
+    assert api_ready.status_code == 200
+
+
+def test_audit_endpoint_requires_api_key_when_enabled(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("IRAP_API_KEY", "audit-test-key")
+    app = create_app(database_path=tmp_path / "audit-secured.db", seed_demo=False)
+    with TestClient(app) as secured_client:
+        created = secured_client.post(
+            "/api/v1/assets",
+            headers={"X-API-Key": "audit-test-key"},
+            json={
+                "serial_number": "AUDIT-SECURE-001",
+                "name": "Secured audit asset",
+                "category": "Pump",
+                "site": "Test site",
+                "condition_score": 90,
+            },
+        )
+        assert created.status_code == 201
+        assert secured_client.get("/api/v1/audit").status_code == 401
+        audit = secured_client.get(
+            "/api/v1/audit",
+            headers={"X-API-Key": "audit-test-key"},
+        )
+        assert audit.status_code == 200
+        assert audit.json()["total"] == 1
+    monkeypatch.delenv("IRAP_API_KEY")
+
+
+def test_readiness_probe_returns_503_when_database_connection_fails(tmp_path, monkeypatch) -> None:
+    import sqlite3
+
+    from irap import health
+
+    def unavailable_database(_path):
+        raise sqlite3.OperationalError("database unavailable")
+
+    app = create_app(database_path=tmp_path / "unavailable.db", seed_demo=False)
+    monkeypatch.setattr(health, "connect_database", unavailable_database)
+    with TestClient(app) as unavailable_client:
+        response = unavailable_client.get("/readyz")
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Database readiness check failed."
+
+
+
+def test_batch_telemetry_ingestion_is_atomic_and_idempotent(client: TestClient) -> None:
+    payload = {
+        "idempotency_key": "gateway-01:batch-0001",
+        "readings": [
+            {
+                "asset_id": "AST-1001",
+                "metric": "temperature_c",
+                "value": 68.25,
+                "measured_at": "2026-12-28T08:00:00+05:30",
+                "source": "gateway-01",
+            },
+            {
+                "asset_id": "AST-1001",
+                "metric": "vibration_mm_s",
+                "value": 2.35,
+                "measured_at": "2026-12-28T08:00:05+05:30",
+                "source": "gateway-01",
+            },
+        ],
+    }
+    before = client.get("/api/v1/assets/AST-1001/readings").json()["total"]
+
+    created = client.post("/api/v1/readings/batch", json=payload)
+    assert created.status_code == 201
+    assert created.json()["duplicate"] is False
+    assert created.json()["count"] == 2
+    assert {item["unit"] for item in created.json()["items"]} == {"°C", "mm/s"}
+    assert all(item["ingestion_key"] == payload["idempotency_key"] for item in created.json()["items"])
+
+    replay = client.post("/api/v1/readings/batch", json=payload)
+    assert replay.status_code == 200
+    assert replay.json()["duplicate"] is True
+    assert [item["reading_id"] for item in replay.json()["items"]] == [
+        item["reading_id"] for item in created.json()["items"]
+    ]
+    after = client.get("/api/v1/assets/AST-1001/readings").json()["total"]
+    assert after == before + 2
+
+
+def test_batch_telemetry_rejects_reused_key_with_different_payload(client: TestClient) -> None:
+    first = {
+        "idempotency_key": "gateway-02:batch-0001",
+        "readings": [{"asset_id": "AST-1001", "metric": "pressure_bar", "value": 7.1}],
+    }
+    changed = {
+        "idempotency_key": first["idempotency_key"],
+        "readings": [{"asset_id": "AST-1001", "metric": "pressure_bar", "value": 7.9}],
+    }
+    assert client.post("/api/v1/readings/batch", json=first).status_code == 201
+    conflict = client.post("/api/v1/readings/batch", json=changed)
+    assert conflict.status_code == 409
+    assert "different payload" in conflict.json()["detail"]
+
+
+def test_batch_telemetry_rejects_unknown_assets_without_partial_writes(client: TestClient) -> None:
+    before = client.get("/api/v1/assets/AST-1001/readings").json()["total"]
+    response = client.post(
+        "/api/v1/readings/batch",
+        json={
+            "idempotency_key": "gateway-03:batch-0001",
+            "readings": [
+                {"asset_id": "AST-1001", "metric": "current_a", "value": 25.0},
+                {"asset_id": "AST-DOES-NOT-EXIST", "metric": "current_a", "value": 26.0},
+            ],
+        },
+    )
+    assert response.status_code == 404
+    assert response.json()["detail"]["asset_ids"] == ["AST-DOES-NOT-EXIST"]
+    assert client.get("/api/v1/assets/AST-1001/readings").json()["total"] == before
+
+
+def test_batch_telemetry_enforces_reading_count_bounds(client: TestClient) -> None:
+    empty = client.post(
+        "/api/v1/readings/batch",
+        json={"idempotency_key": "gateway-04:batch-0001", "readings": []},
+    )
+    oversized = client.post(
+        "/api/v1/readings/batch",
+        json={
+            "idempotency_key": "gateway-04:batch-0002",
+            "readings": [
+                {"asset_id": "AST-1001", "metric": "current_a", "value": 20.0}
+                for _ in range(501)
+            ],
+        },
+    )
+    assert empty.status_code == 422
+    assert oversized.status_code == 422

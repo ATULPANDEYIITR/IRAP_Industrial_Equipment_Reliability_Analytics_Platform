@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import hmac
 import io
+import json
 import logging
 import os
 import sqlite3
@@ -13,15 +15,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Generator
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from .analytics import reliability_summary, telemetry_trend
 from .database import connect_database, initialize_database, seed_demo_data
+from .audit import router as audit_router
+from .health import router as health_router
 from .schemas import (AssetCreate, AssetUpdate, FailureEventCreate, FailureEventUpdate,
-                      MaintenanceCreate, MaintenanceUpdate, ReadingCreate)
+                      MaintenanceCreate, MaintenanceUpdate, ReadingBatchCreate, ReadingCreate)
 
 logger = logging.getLogger("irap")
 STATIC_DIR = Path(__file__).parent / "static"
@@ -73,6 +77,8 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
                           description="Fleet health, telemetry, maintenance and reliability analytics.",
                           docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     application.state.database_path = db_path
+    application.include_router(audit_router)
+    application.include_router(health_router)
 
     allowed_origins = [origin.strip() for origin in os.getenv("IRAP_CORS_ORIGINS", "").split(",") if origin.strip()]
     if "*" in allowed_origins:
@@ -83,6 +89,8 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
 
     @application.middleware("http")
     async def security_headers_and_api_key(request: Request, call_next):
+        request_id = uuid.uuid4().hex
+        request.state.request_id = request_id
         unauthorized = False
         if api_key and request.url.path.startswith("/api/v1/") and request.url.path != "/api/v1/health":
             supplied = request.headers.get("X-API-Key", "")
@@ -91,6 +99,35 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
             response = JSONResponse(status_code=401, content={"detail": "A valid API key is required."})
         else:
             response = await call_next(request)
+
+        if request.method in {"POST", "PATCH", "PUT", "DELETE"} and request.url.path.startswith("/api/v1/"):
+            audit_connection = None
+            try:
+                audit_connection = connect_database(db_path)
+                status_code = response.status_code
+                outcome = "success" if status_code < 400 else "rejected" if status_code < 500 else "error"
+                audit_connection.execute(
+                    """INSERT INTO audit_log
+                       (request_id,occurred_at,method,path,status_code,auth_mode,outcome)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (
+                        request_id,
+                        _utc_stamp(),
+                        request.method,
+                        request.url.path[:500],
+                        status_code,
+                        "api_key_required" if api_key else "api_key_disabled",
+                        outcome,
+                    ),
+                )
+                audit_connection.commit()
+            except sqlite3.Error:
+                logger.exception("Audit log write failed for request_id=%s", request_id)
+            finally:
+                if audit_connection is not None:
+                    audit_connection.close()
+
+        response.headers["X-Request-ID"] = request_id
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
@@ -213,6 +250,105 @@ def create_app(database_path: str | Path | None = None, seed_demo: bool | None =
         )
         connection.commit()
         return _row_dict(connection.execute("SELECT * FROM readings WHERE reading_id = ?", (cursor.lastrowid,)).fetchone())
+
+
+    @application.post("/api/v1/readings/batch", status_code=status.HTTP_201_CREATED)
+    def create_reading_batch(
+        payload: ReadingBatchCreate,
+        response: Response,
+        connection: sqlite3.Connection = Depends(_connection),
+    ) -> dict:
+        """Atomically ingest a bounded telemetry batch with idempotent replay protection."""
+        canonical_payload = [item.model_dump(mode="json") for item in payload.readings]
+        payload_hash = hashlib.sha256(
+            json.dumps(
+                canonical_payload,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            ).encode("utf-8")
+        ).hexdigest()
+
+        try:
+            connection.execute("BEGIN IMMEDIATE")
+            existing = connection.execute(
+                "SELECT payload_hash,reading_count FROM reading_batches WHERE idempotency_key = ?",
+                (payload.idempotency_key,),
+            ).fetchone()
+            if existing is not None:
+                if not hmac.compare_digest(existing["payload_hash"], payload_hash):
+                    raise HTTPException(
+                        status_code=409,
+                        detail="The idempotency key was already used with a different payload.",
+                    )
+                rows = connection.execute(
+                    "SELECT * FROM readings WHERE ingestion_key = ? ORDER BY reading_id",
+                    (payload.idempotency_key,),
+                ).fetchall()
+                connection.rollback()
+                response.status_code = status.HTTP_200_OK
+                return {
+                    "idempotency_key": payload.idempotency_key,
+                    "duplicate": True,
+                    "count": int(existing["reading_count"]),
+                    "items": [_row_dict(row) for row in rows],
+                }
+
+            asset_ids = sorted({item.asset_id for item in payload.readings})
+            placeholders = ",".join("?" for _ in asset_ids)
+            existing_assets = {
+                row["asset_id"]
+                for row in connection.execute(
+                    f"SELECT asset_id FROM assets WHERE asset_id IN ({placeholders})",
+                    asset_ids,
+                ).fetchall()
+            }
+            missing_assets = [asset_id for asset_id in asset_ids if asset_id not in existing_assets]
+            if missing_assets:
+                raise HTTPException(
+                    status_code=404,
+                    detail={"message": "One or more assets do not exist.", "asset_ids": missing_assets},
+                )
+
+            connection.execute(
+                """INSERT INTO reading_batches
+                   (idempotency_key,payload_hash,created_at,reading_count)
+                   VALUES (?,?,?,?)""",
+                (payload.idempotency_key, payload_hash, _utc_stamp(), len(payload.readings)),
+            )
+            for item in payload.readings:
+                connection.execute(
+                    """INSERT INTO readings
+                       (asset_id,metric,value,unit,measured_at,source,ingestion_key)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (
+                        item.asset_id,
+                        item.metric,
+                        item.value,
+                        UNITS[item.metric],
+                        _utc_stamp(item.measured_at),
+                        item.source,
+                        payload.idempotency_key,
+                    ),
+                )
+            connection.commit()
+        except HTTPException:
+            connection.rollback()
+            raise
+        except sqlite3.Error:
+            connection.rollback()
+            raise
+
+        rows = connection.execute(
+            "SELECT * FROM readings WHERE ingestion_key = ? ORDER BY reading_id",
+            (payload.idempotency_key,),
+        ).fetchall()
+        return {
+            "idempotency_key": payload.idempotency_key,
+            "duplicate": False,
+            "count": len(rows),
+            "items": [_row_dict(row) for row in rows],
+        }
 
     @application.get("/api/v1/maintenance")
     def list_maintenance(status_filter: str | None = Query(default=None, alias="status", pattern="^(planned|in_progress|completed|cancelled)$"),

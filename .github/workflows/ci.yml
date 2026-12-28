@@ -35,7 +35,9 @@ jobs:
       - name: Lint
         run: ruff check .
       - name: Run tests
-        run: pytest -q
+        run: pytest -q --cov=irap --cov-report=term-missing
+      - name: Audit production dependencies
+        run: pip-audit --requirement requirements.txt
 
   container:
     name: Container build
