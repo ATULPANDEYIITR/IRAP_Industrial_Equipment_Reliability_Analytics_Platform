@@ -194,3 +194,39 @@ def test_mutating_requests_are_audited_and_correlated(client: TestClient) -> Non
     assert created["status_code"] == 201
     assert created["outcome"] == "success"
     assert created["auth_mode"] == "api_key_disabled"
+
+
+def test_readiness_probe_checks_database(client: TestClient) -> None:
+    live = client.get("/healthz")
+    ready = client.get("/readyz")
+    api_ready = client.get("/api/v1/health/ready")
+    assert live.status_code == 200
+    assert ready.status_code == 200
+    assert ready.json() == {"status": "ready", "checks": {"database": "ok"}}
+    assert api_ready.status_code == 200
+
+
+def test_audit_endpoint_requires_api_key_when_enabled(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("IRAP_API_KEY", "audit-test-key")
+    app = create_app(database_path=tmp_path / "audit-secured.db", seed_demo=False)
+    with TestClient(app) as secured_client:
+        created = secured_client.post(
+            "/api/v1/assets",
+            headers={"X-API-Key": "audit-test-key"},
+            json={
+                "serial_number": "AUDIT-SECURE-001",
+                "name": "Secured audit asset",
+                "category": "Pump",
+                "site": "Test site",
+                "condition_score": 90,
+            },
+        )
+        assert created.status_code == 201
+        assert secured_client.get("/api/v1/audit").status_code == 401
+        audit = secured_client.get(
+            "/api/v1/audit",
+            headers={"X-API-Key": "audit-test-key"},
+        )
+        assert audit.status_code == 200
+        assert audit.json()["total"] == 1
+    monkeypatch.delenv("IRAP_API_KEY")
